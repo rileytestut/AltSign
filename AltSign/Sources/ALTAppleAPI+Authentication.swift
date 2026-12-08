@@ -316,7 +316,7 @@ private extension ALTAppleAPI
         }
     }
     
-    func requestTrustedDeviceTwoFactorCode(dsid: String,
+    func requestTrustedDeviceTwoFactorCodeUsingCodes(dsid: String,
                                            idmsToken: String,
                                            anisetteData: ALTAnisetteData,
                                            isCodeAlreadySent: Bool,
@@ -400,7 +400,7 @@ private extension ALTAppleAPI
         }
     }
     
-    func requestSMSTwoFactorCode(dsid: String,
+    func requestSMSTwoFactorCodeUsingCodes(dsid: String,
                                  idmsToken: String,
                                  anisetteData: ALTAnisetteData,
                                  verificationHandler: @escaping (@escaping (String?) -> Void) -> Void,
@@ -657,5 +657,126 @@ private extension ALTAppleAPI
         httpHeaders.forEach { request.addValue($0.value, forHTTPHeaderField: $0.key) }
         
         return request
+    }
+}
+
+// MARK: - Security keys -
+
+private extension ALTAppleAPI
+{
+    func requestTrustedDeviceTwoFactorCode(dsid: String,
+                                           idmsToken: String,
+                                           anisetteData: ALTAnisetteData,
+                                           isCodeAlreadySent: Bool,
+                                           verificationHandler: @escaping (@escaping (String?) -> Void) -> Void,
+                                           completionHandler: @escaping (Result<Void, Error>) -> Void)
+    {
+        // Apple already pushed a code to the trusted devices, so this isn't a security-key account.
+        guard !isCodeAlreadySent else {
+            return self.requestTrustedDeviceTwoFactorCodeUsingCodes(dsid: dsid, idmsToken: idmsToken, anisetteData: anisetteData, isCodeAlreadySent: isCodeAlreadySent, verificationHandler: verificationHandler, completionHandler: completionHandler)
+        }
+        
+        self.verifyWithSecurityKeyIfRequired(dsid: dsid, idmsToken: idmsToken, anisetteData: anisetteData) { (result) in
+            switch result
+            {
+            case .failure(let error): completionHandler(.failure(error))
+            case .success(true): completionHandler(.success(()))
+            case .success(false): self.requestTrustedDeviceTwoFactorCodeUsingCodes(dsid: dsid, idmsToken: idmsToken, anisetteData: anisetteData, isCodeAlreadySent: isCodeAlreadySent, verificationHandler: verificationHandler, completionHandler: completionHandler)
+            }
+        }
+    }
+    
+    func requestSMSTwoFactorCode(dsid: String,
+                                 idmsToken: String,
+                                 anisetteData: ALTAnisetteData,
+                                 verificationHandler: @escaping (@escaping (String?) -> Void) -> Void,
+                                 completionHandler: @escaping (Result<Void, Error>) -> Void)
+    {
+        // Accounts protected with security keys have no trusted phone numbers (Apple refuses SMS with HTTP 405), so check for them first.
+        self.verifyWithSecurityKeyIfRequired(dsid: dsid, idmsToken: idmsToken, anisetteData: anisetteData) { (result) in
+            switch result
+            {
+            case .failure(let error): completionHandler(.failure(error))
+            case .success(true): completionHandler(.success(()))
+            case .success(false): self.requestSMSTwoFactorCodeUsingCodes(dsid: dsid, idmsToken: idmsToken, anisetteData: anisetteData, verificationHandler: verificationHandler, completionHandler: completionHandler)
+            }
+        }
+    }
+    
+    /// Completes two-factor authentication with a USB security key if the account uses security keys.
+    /// Returns false when the account doesn't use them, so the caller falls back to verification codes.
+    func verifyWithSecurityKeyIfRequired(dsid: String, idmsToken: String, anisetteData: ALTAnisetteData, completionHandler: @escaping (Result<Bool, Error>) -> Void)
+    {
+        let authURL = URL(string: "https://gsa.apple.com/auth")!
+        let verifyURL = URL(string: "https://gsa.apple.com/auth/verify/security/key")!
+        
+        var request = self.makeTwoFactorCodeRequest(url: authURL, dsid: dsid, idmsToken: idmsToken, anisetteData: anisetteData)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        
+        self.sendGSARequest(request) { (result) in
+            guard case .success(let (data, response)) = result, (200 ..< 300).contains(response.statusCode),
+                  let authInfo = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let challenge = SecurityKeyChallenge(authInfo: authInfo)
+            else { return completionHandler(.success(false)) }
+            
+            // Apple ties the verification to this /auth session.
+            var continuationHeaders: [String: String] = [:]
+            for name in ["scnt", "X-Apple-ID-Session-Id"]
+            {
+                if let value = response.value(forHTTPHeaderField: name) { continuationHeaders[name] = value }
+            }
+            
+            DispatchQueue.global(qos: .userInitiated).async {
+                do
+                {
+                    let assertion = try SecurityKeySigner.sign(challenge) {
+                        DispatchQueue.main.async {
+                            NotificationCenter.default.post(name: .ALTSecurityKeyTouchRequired, object: nil, userInfo: ["keyNames": challenge.keyNames])
+                        }
+                    }
+                    
+                    // Touching the key can take longer than the one-time password stays valid, so fetch fresh anisette data first.
+                    self.refreshAnisetteData(anisetteData) { (result) in
+                        do
+                        {
+                            let anisetteData = try result.get()
+                            
+                            var request = self.makeTwoFactorCodeRequest(url: verifyURL, dsid: dsid, idmsToken: idmsToken, anisetteData: anisetteData)
+                            request.httpMethod = "POST"
+                            request.setValue("application/json", forHTTPHeaderField: "Accept")
+                            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                            request.setValue(SecurityKeyChallenge.origin, forHTTPHeaderField: "Origin")
+                            request.setValue(SecurityKeyChallenge.origin + "/auth", forHTTPHeaderField: "Referer")
+                            for (name, value) in continuationHeaders { request.setValue(value, forHTTPHeaderField: name) }
+                            request.httpBody = try JSONSerialization.data(withJSONObject: assertion.payload(for: challenge))
+                            
+                            self.sendGSARequest(request) { (result) in
+                                do
+                                {
+                                    let (_, response) = try result.get()
+                                    guard (200 ..< 300).contains(response.statusCode) else {
+                                        throw ALTAppleAPIError.unknown(statusCode: response.statusCode, failure: NSLocalizedString("Apple didn't accept the security key.", comment: ""))
+                                    }
+                                    
+                                    completionHandler(.success(true))
+                                }
+                                catch
+                                {
+                                    completionHandler(.failure(error))
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            completionHandler(.failure(error))
+                        }
+                    }
+                }
+                catch
+                {
+                    completionHandler(.failure(error))
+                }
+            }
+        }
     }
 }
