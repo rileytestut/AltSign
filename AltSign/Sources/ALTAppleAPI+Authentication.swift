@@ -146,14 +146,25 @@ public extension ALTAppleAPI
                             
                                 context.dsid = dsid
                             
-                                func signInAgain(verificationHandler: @escaping (@escaping (String?) -> Void) -> Void)
+                                func signInAgain()
                                 {
                                     self.refreshAnisetteData(anisetteData) { (result) in
                                         switch result
                                         {
                                         case .failure(let error): completionHandler(nil, nil, error)
                                         case .success(let anisetteData):
-                                            self.authenticate(appleID: unsanitizedAppleID, password: password, anisetteData: anisetteData, verificationHandler: verificationHandler, completionHandler: completionHandler)
+                                            // Apple already accepted a verification code, so fail rather than prompt again if it asks for another one.
+                                            self.authenticate(appleID: unsanitizedAppleID, password: password, anisetteData: anisetteData, verificationHandler: nil) { (account, session, error) in
+                                                if let error = error as? ALTAppleAPIError, error.code == .requiresTwoFactorAuthentication
+                                                {
+                                                    completionHandler(nil, nil, ALTAppleAPIError.unknown(failure: NSLocalizedString("Could not complete two-factor authentication.", comment: ""),
+                                                                                                         userInfo: [NSLocalizedFailureReasonErrorKey: NSLocalizedString("Apple accepted the verification code but didn't finish signing in.", comment: "")]))
+                                                }
+                                                else
+                                                {
+                                                    completionHandler(account, session, error)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -172,7 +183,7 @@ public extension ALTAppleAPI
                                         switch result
                                         {
                                         case .failure(let error): completionHandler(nil, nil, error)
-                                        case .success: signInAgain(verificationHandler: verificationHandler)
+                                        case .success: signInAgain()
                                         }
                                     }
                                 
@@ -183,7 +194,7 @@ public extension ALTAppleAPI
                                         switch result
                                         {
                                         case .failure(let error): completionHandler(nil, nil, error)
-                                        case .success: signInAgain(verificationHandler: verificationHandler)
+                                        case .success: signInAgain()
                                         }
                                     }
                                 
@@ -519,8 +530,8 @@ private extension ALTAppleAPI
 
 private extension ALTAppleAPI
 {
-    // GrandSlam rejects requests whose User-Agent and X-MMe-Client-Info don't match the client that generated the anisette data.
-    var userAgent: String { self.authenticationUserAgent ?? "akd/1.0 CFNetwork/808.1.4" }
+    // GrandSlam rejects most requests with HTTP 503 when the User-Agent has no Darwin version.
+    var userAgent: String { self.authenticationUserAgent ?? "akd/1.0 CFNetwork/808.1.4 Darwin/16.7.0" }
     
     func sendGSARequest(_ request: URLRequest, completionHandler: @escaping (Result<(Data, HTTPURLResponse), Error>) -> Void)
     {
