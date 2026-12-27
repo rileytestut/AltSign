@@ -576,7 +576,7 @@ private extension ALTAppleAPI
                 "Request": requestParameters
             ]
             
-            let httpHeaders = [
+            var httpHeaders = [
                 "Content-Type": "text/x-xml-plist",
                 "X-MMe-Client-Info": anisetteData.deviceDescription,
                 "Accept": "text/x-xml-plist",
@@ -585,6 +585,15 @@ private extension ALTAppleAPI
                 "Connection": "close",
                 "User-Agent": self.userAgent
             ]
+
+            // Identify the host app during the password exchange, rather than the service whose token is requested.
+            if let operation = requestParameters["o"] as? String, operation == "init" || operation == "complete"
+            {
+                httpHeaders["X-Apple-I-Client-Bundle-Id"] = Bundle.main.bundleIdentifier
+                httpHeaders["X-Apple-Client-App-Name"] = (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? Bundle.main.bundleIdentifier
+            }
             
             let bodyData = try PropertyListSerialization.data(fromPropertyList: parameters, format: .xml, options: 0)
             
