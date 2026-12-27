@@ -21,6 +21,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *deviceSerialNumber;
 @property (nonatomic, copy) NSString *deviceDescription;
 
+// The User-Agent reported by the provider that generated this data. Nil for legacy providers.
+@property (nonatomic, copy, nullable) NSString *userAgent;
+
 @property (nonatomic, copy) NSDate *date;
 @property (nonatomic, copy) NSLocale *locale;
 @property (nonatomic, copy) NSTimeZone *timeZone;

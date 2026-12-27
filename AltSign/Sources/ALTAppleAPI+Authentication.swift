@@ -583,7 +583,7 @@ private extension ALTAppleAPI
                 "X-Xcode-Version": "27.0 (27A5218g)",
                 "X-Apple-App-Info": "com.apple.gs.xcode.auth",
                 "Connection": "close",
-                "User-Agent": self.userAgent
+                "User-Agent": anisetteData.userAgent ?? self.userAgent
             ]
 
             // Identify the host app during the password exchange, rather than the service whose token is requested.
@@ -659,7 +659,7 @@ private extension ALTAppleAPI
             "Connection": "close",
             "Accept-Language": "en-us",
             "Content-Type": "text/x-xml-plist",
-            "User-Agent": self.userAgent,
+            "User-Agent": anisetteData.userAgent ?? self.userAgent,
             "X-Apple-App-Info": "com.apple.gs.xcode.auth",
             "X-Apple-Identity-Token": encodedIdentityToken,
             "X-Apple-I-MD-M": anisetteData.machineID,
