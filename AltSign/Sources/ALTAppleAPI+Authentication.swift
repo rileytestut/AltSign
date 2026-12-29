@@ -585,6 +585,7 @@ private extension ALTAppleAPI
                 "X-Apple-App-Info": "com.apple.gs.xcode.auth",
                 "X-Apple-Client-App-Name": "Xcode",
                 "X-Apple-I-Client-Bundle-Id": "com.apple.dt.Xcode",
+                "X-Apple-I-SRL-NO": anisetteData.deviceSerialNumber,
                 "Connection": "close",
                 "User-Agent": self.userAgent
             ]
@@ -656,6 +657,7 @@ private extension ALTAppleAPI
             "User-Agent": self.userAgent,
             "X-Apple-App-Info": "com.apple.gs.xcode.auth",
             "X-Apple-Client-App-Name": "Xcode",
+            "X-Apple-I-SRL-NO": anisetteData.deviceSerialNumber,
             "X-Apple-Identity-Token": encodedIdentityToken,
             "X-Apple-I-MD-M": anisetteData.machineID,
             "X-Apple-I-MD": anisetteData.oneTimePassword,
