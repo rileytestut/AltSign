@@ -264,7 +264,7 @@ public extension ALTAppleAPI
     }
 }
 
-private extension ALTAppleAPI
+extension ALTAppleAPI
 {
     func makeClientDictionary(anisetteData: ALTAnisetteData) -> [String: Any]
     {
@@ -283,7 +283,10 @@ private extension ALTAppleAPI
         
         return clientDictionary
     }
-    
+}
+
+private extension ALTAppleAPI
+{
     func refreshAnisetteData(_ anisetteData: ALTAnisetteData, completionHandler: @escaping (Result<ALTAnisetteData, Error>) -> Void)
     {
         guard let anisetteDataRefreshHandler = self.anisetteDataRefreshHandler else { return completionHandler(.success(anisetteData)) }
@@ -570,33 +573,7 @@ private extension ALTAppleAPI
     {
         do
         {
-            let requestURL = URL(string: "https://gsa.apple.com/grandslam/GsService2")!
-            
-            let parameters = [
-                "Header": ["Version": "1.0.1"],
-                "Request": requestParameters
-            ]
-            
-            let httpHeaders = [
-                "Content-Type": "text/x-xml-plist",
-                "X-MMe-Client-Info": anisetteData.deviceDescription,
-                "Accept": "text/x-xml-plist",
-                "X-Xcode-Version": "27.0 (27A5218g)",
-                "X-Apple-App-Info": "com.apple.gs.xcode.auth",
-                "X-Apple-Client-App-Name": "Xcode",
-                "X-Apple-I-Client-Bundle-Id": "com.apple.dt.Xcode",
-                "X-Apple-I-SRL-NO": anisetteData.deviceSerialNumber,
-                "Connection": "close",
-                "User-Agent": self.userAgent
-            ]
-            
-            let bodyData = try PropertyListSerialization.data(fromPropertyList: parameters, format: .xml, options: 0)
-            
-            var request = URLRequest(url: requestURL)
-            request.httpMethod = "POST"
-            request.httpBody = bodyData
-            httpHeaders.forEach { request.addValue($0.value, forHTTPHeaderField: $0.key) }
-            
+            let request = try self.makeAuthenticationRequest(parameters: requestParameters, anisetteData: anisetteData)
             self.sendGSARequest(request) { (result) in
                 do
                 {
@@ -637,7 +614,41 @@ private extension ALTAppleAPI
             completionHandler(.failure(error))
         }
     }
-    
+}
+
+extension ALTAppleAPI
+{
+    func makeAuthenticationRequest(parameters requestParameters: [String: Any], anisetteData: ALTAnisetteData) throws -> URLRequest
+    {
+        let requestURL = URL(string: "https://gsa.apple.com/grandslam/GsService2")!
+
+        let parameters = [
+            "Header": ["Version": "1.0.1"],
+            "Request": requestParameters
+        ]
+
+        let httpHeaders = [
+            "Content-Type": "text/x-xml-plist",
+            "X-MMe-Client-Info": anisetteData.deviceDescription,
+            "Accept": "text/x-xml-plist",
+            "X-Xcode-Version": "27.0 (27A5218g)",
+            "X-Apple-App-Info": "com.apple.gs.xcode.auth",
+            "X-Apple-Client-App-Name": "Xcode",
+            "X-Apple-I-Client-Bundle-Id": "com.apple.dt.Xcode",
+            "X-Apple-I-SRL-NO": anisetteData.deviceSerialNumber,
+            "Connection": "close",
+            "User-Agent": self.userAgent
+        ]
+
+        let bodyData = try PropertyListSerialization.data(fromPropertyList: parameters, format: .xml, options: 0)
+
+        var request = URLRequest(url: requestURL)
+        request.httpMethod = "POST"
+        request.httpBody = bodyData
+        httpHeaders.forEach { request.addValue($0.value, forHTTPHeaderField: $0.key) }
+        return request
+    }
+
     func makeTwoFactorCodeRequest(url: URL,
                                   dsid: String,
                                   idmsToken: String,

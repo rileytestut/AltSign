@@ -138,6 +138,7 @@ let package = Package(
             dependencies: ["AltCrypto", "ldid"],
             path: "",
             exclude: [
+                "Tests",
                 "AltSign/ldid/alt_ldid.cpp",
                 "AltSign/ldid/alt_ldid.hpp",
                 "AltSign/Sources",
@@ -175,6 +176,10 @@ let package = Package(
                 .headerSearchPath("Dependencies/minizip"),
                 .define("CORECRYPTO_DONOT_USE_TRANSPARENT_UNION=1"),
             ]
+        ),
+        .testTarget(
+            name: "AltSignTests",
+            dependencies: ["AltSign"]
         )
     ],
     
