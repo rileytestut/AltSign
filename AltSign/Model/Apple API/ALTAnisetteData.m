@@ -84,6 +84,7 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
                     [self.deviceUniqueIdentifier isEqualToString:anisetteData.deviceUniqueIdentifier] &&
                     [self.deviceSerialNumber isEqualToString:anisetteData.deviceSerialNumber] &&
                     [self.deviceDescription isEqualToString:anisetteData.deviceDescription] &&
+                    (self.userAgent == anisetteData.userAgent || [self.userAgent isEqualToString:anisetteData.userAgent]) &&
                     [self.date isEqualToDate:anisetteData.date] &&
                     [self.locale isEqual:anisetteData.locale] &&
                     [self.timeZone isEqualToTimeZone:anisetteData.timeZone]);
@@ -99,6 +100,7 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
             self.deviceUniqueIdentifier.hash ^
             self.deviceSerialNumber.hash ^
             self.deviceDescription.hash ^
+            self.userAgent.hash ^
             self.date.hash ^
             self.locale.hash ^
             self.timeZone.hash);
@@ -119,6 +121,7 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
                                                                   date:self.date
                                                                 locale:self.locale
                                                               timeZone:self.timeZone];
+    copy.userAgent = self.userAgent;
     
     return copy;
 }
@@ -150,6 +153,17 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
                       date:date
                     locale:locale
                   timeZone:timeZone];
+
+    if ([decoder containsValueForKey:NSStringFromSelector(@selector(userAgent))])
+    {
+        NSString *userAgent = [decoder decodeObjectOfClass:[NSString class] forKey:NSStringFromSelector(@selector(userAgent))];
+        if (userAgent != nil && ![userAgent isKindOfClass:[NSString class]])
+        {
+            [decoder failWithError:[NSError errorWithDomain:NSCocoaErrorDomain code:NSCoderReadCorruptError userInfo:nil]];
+            return nil;
+        }
+        self.userAgent = userAgent;
+    }
     
     return self;
 }
@@ -164,6 +178,11 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
     [encoder encodeObject:self.deviceUniqueIdentifier forKey:NSStringFromSelector(@selector(deviceUniqueIdentifier))];
     [encoder encodeObject:self.deviceSerialNumber forKey:NSStringFromSelector(@selector(deviceSerialNumber))];
     [encoder encodeObject:self.deviceDescription forKey:NSStringFromSelector(@selector(deviceDescription))];
+
+    if (self.userAgent != nil)
+    {
+        [encoder encodeObject:self.userAgent forKey:NSStringFromSelector(@selector(userAgent))];
+    }
     
     [encoder encodeObject:self.date forKey:NSStringFromSelector(@selector(date))];
     [encoder encodeObject:self.locale forKey:NSStringFromSelector(@selector(locale))];
@@ -189,6 +208,12 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
     NSString *dateString = json[@"date"];
     NSString *localeIdentifier = json[@"locale"];
     NSString *timeZoneIdentifier = json[@"timeZone"];
+
+    NSString *userAgent = json[@"userAgent"];
+    if (userAgent != nil && ![userAgent isKindOfClass:[NSString class]])
+    {
+        return nil;
+    }
     
     if (machineID == nil || oneTimePassword == nil || localUserID == nil || routingInfo == nil || deviceUniqueIdentifier == nil ||
         deviceSerialNumber == nil || deviceDescription == nil || dateString == nil || localeIdentifier == nil || timeZoneIdentifier == nil)
@@ -215,6 +240,7 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
                               date:date
                             locale:locale
                           timeZone:timeZone];
+    self.userAgent = userAgent;
     return self;
 }
 
@@ -222,7 +248,7 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
 {
     NSISO8601DateFormatter *dateFormatter = [[NSISO8601DateFormatter alloc] init];
     
-    NSDictionary<NSString *,NSString *> *json = @{
+    NSMutableDictionary<NSString *,NSString *> *json = [@{
         @"machineID": self.machineID,
         @"oneTimePassword": self.oneTimePassword,
         @"localUserID": self.localUserID,
@@ -235,7 +261,8 @@ static NSLocale *ALTSanitizedLocale(NSLocale *locale)
         
         // NSTimeZone.abbreviation may be nil, so provide defaults.
         @"timeZone": self.timeZone.abbreviation ?: NSTimeZone.localTimeZone.abbreviation ?: @"PST"
-    };
+    } mutableCopy];
+    json[@"userAgent"] = self.userAgent;
     
     return json;
 }
